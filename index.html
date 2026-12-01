@@ -1745,6 +1745,8 @@ textarea{resize:vertical;min-height:76px}
 #notice:not(:empty){position:fixed;bottom:16px;right:16px;max-width:min(420px,90vw);z-index:10;box-shadow:0 6px 24px #17223833;border-radius:8px;background:#fff;padding:10px 14px;margin-bottom:12px;border-left:3px solid var(--primary)}
 #reportLogin .brand-wordmark{font-size:12px;color:var(--primary)}
 .nav-wrapper .sub-tabs{margin-bottom:8px}
+#tab-missing{display:flex;align-items:center;gap:8px}
+#missingCount{margin-left:auto;background:#ffdc54;color:#392900;border-radius:12px;padding:2px 8px;font-weight:700;box-shadow:0 0 6px #ffcf4580}
 .detail{display:block;color:var(--text-muted);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .table-wrap td,.table-wrap th{text-align:left}
 @media(max-width:680px){.tools{margin-left:0}.tools,.topbar{gap:8px}.tools label{font-size:14px}.sheet-dialog{padding:16px}}
@@ -1837,6 +1839,7 @@ textarea{resize:vertical;min-height:76px}
 <div class="filters-card"><label class="field">Поиск клиента<input type="search" id="salonSearch" placeholder="Код, телефон, автомобиль или менеджер"></label><div class="toggle-group" aria-label="Фильтр по дате"><button class="toggle-btn active" id="today">Сегодня</button><button class="toggle-btn" id="all">Все</button></div></div>
 <div class="section-card"><div class="section-header"><h3>Журнал визитов</h3><span class="badge badge-gray" id="salonCount"></span></div><div id="salonRows"></div></div>
 </section>
+<section id="missing" hidden><div class="section-card"><div class="section-header"><h3>Клиенты без номера за выбранный месяц</h3></div><div id="missingRows"></div></div></section>
 <section id="settings" hidden><div class="rosters" id="rosters"></div><div class="actions"><button id="saveLists" class="btn btn-primary">Сохранить в таблицу</button></div></section>
 </div></div></main>
 <dialog id="reportLogin" aria-labelledby="loginTitle"><form id="loginForm">
@@ -1861,7 +1864,7 @@ const choices = {
   ad:['Авито','Авто ру','Без объявления']
 };
 const labels = {date:'Дата',clientCode:'Код клиента',phone:'Телефон',car:'Автомобиль',source:'Откуда приехал',department:'Отдел',employee:'Сотрудник салона ФИО',administrator:'Администратор смены',service:'Услуга',status:'Статус',visit:'Визит',ad:'Объявление',extraCar:'Желаемый автомобиль',feedback:'ОС от салона',comment:'Дополнить ОС от салона'};
-const pages = {planned:'Ожидаемые визиты (КЦ)',newVisit:'Новый визит',salon:'Визиты в салоне',settings:'Настройки'};
+const pages = {planned:'Ожидаемые визиты (КЦ)',newVisit:'Новый визит',salon:'Визиты в салоне',missing:'Без номера',settings:'Настройки'};
 const $ = id => document.getElementById(id);
 function element(tag, text, cls) {
   const el = document.createElement(tag);
@@ -1978,7 +1981,7 @@ function rememberRow(row){
   const i=state.rows.findIndex(item=>item.rowNumber===row.rowNumber);
   if(i<0)state.rows.push(row);else state.rows[i]=row;
   state.clients=state.clients.filter(item=>item.sheet!==row.sheet || item.rowNumber!==row.rowNumber);
-  if(row.phone)state.clients.push(row);
+  if(row.phone && row.phone!=='нет')state.clients.push(row);
 }
 async function save(payload){
   if(needsRefresh)throw Error('Обновите данные и проверьте результат предыдущей отправки.');
@@ -1998,7 +2001,13 @@ function showPage(id, focus=true) {
 const icons = ["<svg class=\"nav-ice-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 7h8m-7 0 1-4h4l1 4 M9 8a4 4 0 1 0 6 0 M8 15a6 5 0 1 0 8 0 M8 14l8-1m-3 1 2 4\"/></svg>","<svg class=\"nav-ice-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 9l4-3 2 1 3 5 6 1 4-3-1 6-3 1-1 5m-7-7-1 6m-3-9 4 3 8 2 M6 6 4 3V1m2 5 2-3V1\"/></svg>","<svg class=\"nav-ice-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 17V12l3-6h10l4 6 2 1v4h-3m-12 0h8 M4 12h15 M7 15a2 2 0 1 0 .1 0m11 0a2 2 0 1 0 .1 0\"/></svg>","<svg class=\"nav-ice-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 9h18v4H3Zm2 4v8h14v-8m-7-4v12m0-12C0 9 6-4 12 9c6-13 12 0 0 0Z\"/></svg>"];
 Object.entries(pages).forEach(([id,title],i)=>{
   const tab=button('', 'tab-btn',()=>showPage(id));
-  tab.innerHTML=icons[i]; tab.append(document.createTextNode(title)); tab.id='tab-'+id;
+  if(id==='missing'){
+    tab.append(document.createTextNode(title));
+    const count=element('span','0');count.id='missingCount';tab.append(count);
+  }else{
+    tab.innerHTML=icons[id==='settings'?3:i];tab.append(document.createTextNode(title));
+  }
+  tab.id='tab-'+id;
   $('tabs').append(tab);
 });
 options($('month'),MONTHS.slice().reverse(),currentMonth);
@@ -2010,9 +2019,9 @@ function buildForm(form, mode, row={}) {
   form.replaceChildren();
   const values={date:dateForMonth(),...row,administrator:admin};
   if(mode==='confirm'){values.date=values.date || dateForMonth();values.visit='Визит';values.status='В работе';}
-  const fields=mode==='edit'?['employee','status','visit','comment']:Object.keys(labels).filter(k=>k!=='comment');
+  const fields=mode==='phone'?['phone']:mode==='edit'?['employee','status','visit','comment']:Object.keys(labels).filter(k=>k!=='comment');
   fields.forEach(key=>{
-    const label=element('label',labels[key],'field');
+    const label=element('label',key==='phone' && mode!=='phone'?'Телефон (необязательно)':labels[key],'field');
     let items=choices[key];
     if(key==='employee') items=state.lists.employees[values.department || choices.department[0]] || [];
     const locked=key==='administrator' || (mode==='confirm' && ['source','clientCode','visit'].includes(key));
@@ -2027,7 +2036,7 @@ function buildForm(form, mode, row={}) {
       if(key==='phone'){control.type='tel';control.pattern='89[0-9]{9}';control.placeholder='89XXXXXXXXX';}
       control.value=values[key] || '';control.readOnly=locked;
     }
-    if(['date','phone','employee','car'].includes(key))control.required=true;
+    control.required=['date','employee','car'].includes(key) || (key==='phone' && mode==='phone');
     if(control.tagName==='TEXTAREA')label.classList.add('wide');
     label.append(control);form.append(label);
   });
@@ -2039,7 +2048,7 @@ function buildForm(form, mode, row={}) {
     if(full)controls.phone.value=full;
     if(mode==='new')showHistory();
   };
-  const actions=element('div',undefined,'actions'), submit=element('button',{new:'Добавить визит',confirm:'Подтвердить визит',edit:'Сохранить изменения'}[mode],'btn btn-primary');
+  const actions=element('div',undefined,'actions'), submit=element('button',{new:'Добавить визит',confirm:'Подтвердить визит',edit:'Сохранить изменения',phone:'Сохранить номер'}[mode],'btn btn-primary');
   submit.type='submit';actions.append(submit);
   if(mode!=='new')actions.append(button('Отмена','btn btn-outline',()=>$('editor').close()));
   form.append(actions);
@@ -2098,7 +2107,7 @@ function showHistory() {
   box.append(list);
 }
 function openEditor(row,mode){
-  $('editError').textContent='';editing={row,mode};$('editTitle').textContent=(mode==='confirm'?'Оформить визит':'Изменить визит')+' · '+row.clientCode;
+  $('editError').textContent='';editing={row,mode};$('editTitle').textContent=[{confirm:'Оформить визит',edit:'Изменить визит',phone:'Добавить номер'}[mode],row.clientCode].filter(Boolean).join(' · ');
   buildForm($('editForm'),mode,row);$('editor').showModal();
 }
 function renderTable(planned){
@@ -2109,7 +2118,10 @@ function renderTable(planned){
       (/^[+0-9()\s-]+$/.test(query) && (phoneMatches(r.phone,query) || (planned && consentMatches(r,query,''))))));
   if(planned)todayFirst(rows);
   $(planned?'planCount':'salonCount').textContent=String(rows.length);
-  const wrap=$(planned?'planRows':'salonRows');wrap.replaceChildren();
+  drawVisitRows($(planned?'planRows':'salonRows'),rows,planned);
+}
+function drawVisitRows(wrap,rows,planned,missing=false){
+  wrap.replaceChildren();
   if(!rows.length){wrap.append(element('p','Записей по выбранным условиям нет.','empty'));return;}
   const table=element('table'),head=table.createTHead().insertRow();
   ['Дата','Клиент','Автомобиль',planned?'Источник':'Менеджер','Статус','Действие'].forEach(t=>head.append(element('th',t)));
@@ -2121,11 +2133,31 @@ function renderTable(planned){
     const info=tr.insertCell();info.textContent=planned?r.source:r.employee;
     if(!planned && r.feedback)info.append(element('span',r.feedback,'detail'));
     tr.insertCell().append(element('span',r.status,'badge '+(planned?'badge-amber':'badge-blue')));
-    tr.insertCell().append(button(planned?'Оформить визит':'Изменить','btn '+(planned?'btn-primary':'btn-outline'),()=>openEditor(r,planned?'confirm':'edit')));
+    const cell=tr.insertCell();
+    if(missing){
+      cell.append(button('Добавить номер','btn btn-primary',()=>openEditor(r,'phone')));
+      const decline=button('Клиент не оставил номер телефона','btn btn-outline',()=>resolvePhone(r,'нет',decline));
+      cell.append(decline);
+    }else{
+      cell.append(button(planned?'Оформить визит':'Изменить','btn '+(planned?'btn-primary':'btn-outline'),()=>openEditor(r,planned?'confirm':'edit')));
+    }
   });
   const scroll=element('div',undefined,'table-wrap');scroll.append(table);wrap.append(scroll);
 }
-function tables(){renderTable(true);renderTable(false);}
+function tables(){
+  renderTable(true);renderTable(false);
+  const rows=state.rows.filter(r=>r.sheet===$('month').value && r.date.trim() && r.visit!=='Планируется' && !r.phone.trim());
+  $('missingCount').textContent=String(rows.length);
+  drawVisitRows($('missingRows'),rows,false,true);
+}
+function resolvePhone(row,phone,btn){
+  return working(btn,'Сохраняем…',async()=>{
+    await save({action:'resolve_phone',rowNumber:row.rowNumber,phone});
+    rememberRow({...row,phone});
+    if($('editor').open)$('editor').close();
+    tables();showHistory();notify(phone==='нет'?'В таблице сохранена отметка «нет».':'Номер телефона сохранён.');
+  });
+}
 function renderRosters(){
   const root=$('rosters');root.replaceChildren();
   const groups=[...Object.entries(draft.employees),['Администраторы',draft.administrators]];
@@ -2255,6 +2287,10 @@ $('newForm').onsubmit=e=>{
 };
 $('editForm').onsubmit=e=>{
   e.preventDefault();const form=e.currentTarget,{row,mode}=editing;
+  if(mode==='phone'){
+    $('editError').textContent='';
+    return resolvePhone(row,form.elements.phone.value,form.querySelector('[type=submit]'));
+  }
   const confirm=mode==='confirm';
   if(confirm && !checkMonth(form))return;
   const data=confirm?visitData(form):Object.fromEntries(new FormData(form));
