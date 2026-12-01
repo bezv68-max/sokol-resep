@@ -1836,7 +1836,16 @@ textarea{resize:vertical;min-height:76px}
 <div class="section-card"><div class="section-header"><h3>Карточка визита</h3></div><form id="newForm" class="form-grid"></form></div>
 </section>
 <section id="salon" hidden>
-<div class="filters-card"><label class="field">Поиск клиента<input type="search" id="salonSearch" placeholder="Код, телефон, автомобиль или менеджер"></label><div class="toggle-group" aria-label="Фильтр по дате"><button class="toggle-btn active" id="today">Сегодня</button><button class="toggle-btn" id="all">Все</button></div></div>
+<div class="filters-card">
+<label class="field">Дата визита<input type="date" id="reportDate"></label>
+<label class="field">Отдел<select id="reportDepartment"></select></label>
+<label class="field">Администратор<select id="reportAdmin"></select></label>
+<label class="field">Сотрудник<select id="reportEmployee"></select></label>
+</div>
+<div class="section-card"><div class="table-wrap"><table><thead><tr><th>Сотрудник</th><th>Визиты</th><th>Сделки</th><th>Сделки от визитов, %</th></tr></thead><tbody id="reportRows"></tbody></table></div></div>
+</section>
+<section id="search" hidden>
+<div class="filters-card"><label class="field">Поиск визита<input type="search" id="salonSearch" placeholder="Код, телефон, автомобиль, ФИО или статус"></label><label class="field">Дата визита<input type="date" id="searchDate"></label></div>
 <div class="section-card"><div class="section-header"><h3>Журнал визитов</h3><span class="badge badge-gray" id="salonCount"></span></div><div id="salonRows"></div></div>
 </section>
 <section id="missing" hidden><div class="section-card"><div class="section-header"><h3>Клиенты без номера за выбранный месяц</h3></div><div id="missingRows"></div></div></section>
@@ -1864,7 +1873,7 @@ const choices = {
   ad:['Авито','Авто ру','Без объявления']
 };
 const labels = {date:'Дата',clientCode:'Код клиента',phone:'Телефон',car:'Автомобиль',source:'Откуда приехал',department:'Отдел',employee:'Сотрудник салона ФИО',administrator:'Администратор смены',service:'Услуга',status:'Статус',visit:'Визит',ad:'Объявление',extraCar:'Желаемый автомобиль',feedback:'ОС от салона',comment:'Дополнить ОС от салона'};
-const pages = {planned:'Ожидаемые визиты (КЦ)',newVisit:'Новый визит',salon:'Визиты в салоне',missing:'Без номера',settings:'Настройки'};
+const pages = {planned:'Ожидаемые визиты (КЦ)',newVisit:'Новый визит',salon:'Визиты в салоне',search:'Поиск',missing:'Без номера',settings:'Настройки'};
 const $ = id => document.getElementById(id);
 function element(tag, text, cls) {
   const el = document.createElement(tag);
@@ -1890,7 +1899,7 @@ const KEY = 'sokol.aksay.reception.api.v1';
 let pin=sessionStorage.getItem(KEY+'.pin') || '';
 let admin=localStorage.getItem(KEY+'.admin') || '';
 let state={sheet:'',rows:[],clients:[],lists:{employees:{},administrators:[]}};
-let draft=structuredClone(state.lists), editing=null, dayOnly=true, busy=false, verified=false;
+let draft=structuredClone(state.lists), editing=null, busy=false, verified=false;
 let noticeTimer, needsRefresh=false;
 let foregroundVersion=0, polling=false;
 const CONFIRM_CONFLICT='Этот клиент уже оформлен другим администратором';
@@ -1973,7 +1982,10 @@ function applyData(next){
   const changed=state.sheet!==next.sheet;
   state=next;needsRefresh=false;draft=structuredClone(state.lists);
   $('month').value=state.sheet;
-  if(changed)buildForm($('newForm'),'new');
+  if(changed){
+    $('reportDate').value='';$('searchDate').value='';
+    buildForm($('newForm'),'new');
+  }
   else syncStaff();
   renderRosters();tables();showHistory();
 }
@@ -2004,6 +2016,9 @@ Object.entries(pages).forEach(([id,title],i)=>{
   if(id==='missing'){
     tab.append(document.createTextNode(title));
     const count=element('span','0');count.id='missingCount';tab.append(count);
+  }else if(id==='search'){
+    tab.innerHTML='<svg class="nav-ice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>';
+    tab.append(document.createTextNode(title));
   }else{
     tab.innerHTML=icons[id==='settings'?3:i];tab.append(document.createTextNode(title));
   }
@@ -2112,9 +2127,10 @@ function openEditor(row,mode){
 }
 function renderTable(planned){
   const query=$(planned?'planSearch':'salonSearch').value.trim().toLocaleLowerCase('ru');
-  const rows=state.rows.filter(r=>r.sheet===$('month').value && (r.visit==='Планируется')===planned &&
-    (planned || !dayOnly || r.date===dateISO(new Date())) &&
-    ([r.clientCode,r.car,r.date,ruDate(r.date),...(planned?[]:[r.employee])].join(' ').toLocaleLowerCase('ru').includes(query) ||
+  const date=planned?'':$('searchDate').value;
+  const rows=state.rows.filter(r=>r.sheet===$('month').value && (!planned || r.visit==='Планируется') &&
+    (!date || r.date===date) &&
+    ([r.clientCode,r.car,r.date,ruDate(r.date),...(planned?[]:[r.phone,r.employee,r.department,r.administrator,r.source,r.service,r.visit,r.status,r.feedback])].join(' ').toLocaleLowerCase('ru').includes(query) ||
       (/^[+0-9()\s-]+$/.test(query) && (phoneMatches(r.phone,query) || (planned && consentMatches(r,query,''))))));
   if(planned)todayFirst(rows);
   $(planned?'planCount':'salonCount').textContent=String(rows.length);
@@ -2139,12 +2155,48 @@ function drawVisitRows(wrap,rows,planned,missing=false){
       const decline=button('Клиент не оставил номер телефона','btn btn-outline',()=>resolvePhone(r,'нет',decline));
       cell.append(decline);
     }else{
-      cell.append(button(planned?'Оформить визит':'Изменить','btn '+(planned?'btn-primary':'btn-outline'),()=>openEditor(r,planned?'confirm':'edit')));
+      const expected=r.visit==='Планируется';
+      cell.append(button(expected?'Оформить визит':'Изменить','btn '+(expected?'btn-primary':'btn-outline'),()=>openEditor(r,expected?'confirm':'edit')));
     }
   });
   const scroll=element('div',undefined,'table-wrap');scroll.append(table);wrap.append(scroll);
 }
+function refreshFilter(id,all,names){
+  const select=$(id),selected=select.value;
+  const values=[...new Set(names.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+  select.replaceChildren(new Option(all,''),...values.map(name=>new Option(name,name)));
+  if(values.includes(selected))select.value=selected;
+  return values;
+}
+function renderReport(){
+  const rows=state.rows.filter(r=>r.visit.trim().toLowerCase()==='визит' && r.date);
+  const roster=state.lists.employees;
+  refreshFilter('reportDepartment','Все отделы',[...Object.keys(roster),...rows.map(r=>r.department)]);
+  refreshFilter('reportAdmin','Все администраторы',[...state.lists.administrators,...rows.map(r=>r.administrator)]);
+  const department=$('reportDepartment').value;
+  const visits=rows.filter(r=>!department || r.department===department);
+  const staff=department?(roster[department] || []):Object.values(roster).flat();
+  const names=refreshFilter('reportEmployee','Все сотрудники',[...staff,...visits.map(r=>r.employee.trim() || 'Без сотрудника')]);
+  const employee=$('reportEmployee').value,date=$('reportDate').value,administrator=$('reportAdmin').value;
+  const totals=new Map(names.filter(name=>!employee || name===employee).map(name=>[name,{visits:0,deals:0}]));
+  for(const row of visits){
+    const total=totals.get(row.employee.trim() || 'Без сотрудника');
+    if(!total || (date && row.date!==date) || (administrator && row.administrator!==administrator))continue;
+    total.visits++;
+    if(row.status.trim().toLowerCase()==='сделка')total.deals++;
+  }
+  const body=$('reportRows');body.replaceChildren();
+  for(const [name,total] of totals){
+    const tr=body.insertRow();
+    const rate=total.visits?(100*total.deals/total.visits).toLocaleString('ru-RU',{maximumFractionDigits:1})+' %':'—';
+    for(const value of [name,total.visits,total.deals,rate])tr.insertCell().textContent=value;
+  }
+  if(!totals.size){
+    const cell=body.insertRow().insertCell();cell.colSpan=4;cell.textContent='Нет сотрудников за выбранный месяц.';
+  }
+}
 function tables(){
+  renderReport();
   renderTable(true);renderTable(false);
   const rows=state.rows.filter(r=>r.sheet===$('month').value && r.date.trim() && r.visit!=='Планируется' && !r.phone.trim());
   $('missingCount').textContent=String(rows.length);
@@ -2260,8 +2312,8 @@ setInterval(pollMonth,45000);
 $('month').onchange=reloadMonth;
 $('refresh').onclick=reloadMonth;
 $('planSearch').oninput=()=>renderTable(true);$('salonSearch').oninput=()=>renderTable(false);
-for(const id of ['all','today']) $(id).onclick=()=>{dayOnly=id==='today';filterButtons();renderTable(false);};
-function filterButtons(){for(const id of ['all','today']){const active=(id==='today')===dayOnly;$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));}}
+$('searchDate').oninput=()=>renderTable(false);
+for(const id of ['reportDate','reportDepartment','reportAdmin','reportEmployee'])$(id).onchange=renderReport;
 function checkMonth(form){
   const date=form.elements.date;
   date.setCustomValidity(MONTHS[Number(date.value.slice(5,7))-1]===$('month').value?'':'Выберите дату в открытом месяце');
@@ -2343,7 +2395,7 @@ function theme(enabled){
 }
 holiday.onclick=()=>{const enabled=!document.documentElement.classList.contains('holiday-on');theme(enabled);localStorage.setItem(KEY+'.winter',String(enabled));};
 theme(localStorage.getItem(KEY+'.winter')!=='false');
-buildForm($('newForm'),'new');renderRosters();filterButtons();tables();showPage('planned',false);login();
+buildForm($('newForm'),'new');renderRosters();tables();showPage('planned',false);login();
 if(pin)working($('signIn'),'Проверяем…',()=>authenticate(true));
 </script>
 </body>
