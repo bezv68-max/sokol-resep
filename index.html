@@ -1825,10 +1825,11 @@ textarea{resize:vertical;min-height:76px}
 <div class="report-heading"><h2 id="heading" tabindex="-1"></h2></div>
 <div role="status" id="notice"></div>
 <section id="planned">
-<div class="filters-card"><label class="field">Поиск записи<input type="search" id="planSearch" placeholder="Код клиента, автомобиль или дата"></label></div>
+<div class="filters-card"><label class="field">Поиск записи<input type="search" id="planSearch" placeholder="Код клиента, телефон, автомобиль или дата"></label></div>
 <div class="section-card"><div class="section-header"><h3>Записи колл-центра</h3><span class="badge badge-gray" id="planCount"></span></div><div id="planRows"></div></div>
 </section>
 <section id="newVisit" hidden>
+<div id="consents" class="report-update note" aria-live="polite" hidden></div>
 <div id="history" role="status" class="report-update note" hidden></div>
 <div class="section-card"><div class="section-header"><h3>Карточка визита</h3></div><form id="newForm" class="form-grid"></form></div>
 </section>
@@ -1859,7 +1860,7 @@ const choices = {
   visit:['Визит','Планируется','Незанесенный визит','Вернули в работу','дистанционный визит'],
   ad:['Авито','Авто ру','Без объявления']
 };
-const labels = {date:'Дата',clientCode:'Код клиента',phone:'Телефон',car:'Автомобиль',source:'Откуда приехал',department:'Отдел',employee:'Сотрудник салона ФИО',administrator:'Администратор смены',service:'Услуга',status:'Статус',visit:'Визит',ad:'Объявление',extraCar:'Автомобиль (доп.)',feedback:'ОС от салона',comment:'Дополнить ОС от салона'};
+const labels = {date:'Дата',clientCode:'Код клиента',phone:'Телефон',car:'Автомобиль',source:'Откуда приехал',department:'Отдел',employee:'Сотрудник салона ФИО',administrator:'Администратор смены',service:'Услуга',status:'Статус',visit:'Визит',ad:'Объявление',extraCar:'Желаемый автомобиль',feedback:'ОС от салона',comment:'Дополнить ОС от салона'};
 const pages = {planned:'Ожидаемые визиты (КЦ)',newVisit:'Новый визит',salon:'Визиты в салоне',settings:'Настройки'};
 const $ = id => document.getElementById(id);
 function element(tag, text, cls) {
@@ -2032,6 +2033,7 @@ function buildForm(form, mode, row={}) {
   });
   const controls=form.elements;
   if(controls.department)controls.department.onchange=()=>options(controls.employee,state.lists.employees[controls.department.value],controls.employee.value);
+  if(mode==='new')controls.clientCode.oninput=showConsents;
   if(controls.phone)controls.phone.oninput=()=>{
     const full=canonicalPhone(controls.phone.value);
     if(full)controls.phone.value=full;
@@ -2042,7 +2044,41 @@ function buildForm(form, mode, row={}) {
   if(mode!=='new')actions.append(button('Отмена','btn btn-outline',()=>$('editor').close()));
   form.append(actions);
 }
+function consentMatches(row, code, phone) {
+  const storedCode=String(row.clientCode ?? '').trim();
+  if(code && storedCode && code.toLowerCase()===storedCode.toLowerCase())return true;
+  const suffix=value=>{
+    const digits=String(value ?? '').replace(/\D/g,'');
+    return digits.length>=4?digits.slice(-4):'';
+  };
+  const endings=[suffix(storedCode),suffix(row.phone)];
+  return [suffix(code),suffix(phone)].some(end=>end && endings.includes(end));
+}
+function todayFirst(rows){
+  const today=dateISO(new Date());
+  return rows.sort((a,b)=>Number(b.date===today)-Number(a.date===today));
+}
+function showConsents(){
+  const controls=$('newForm').elements, code=controls.clientCode.value.trim(), phone=controls.phone.value;
+  const hits=todayFirst(state.rows.filter(row=>row.visit==='Планируется' && consentMatches(row,code,phone)));
+  const box=$('consents');box.replaceChildren();box.hidden=!hits.length;
+  if(!hits.length)return;
+  box.append(element('strong','Возможные согласия КЦ'));
+  const list=element('ul');
+  hits.forEach(row=>{
+    const item=element('li',[ruDate(row.date),row.clientCode,row.phone,row.car].filter(Boolean).join(' · ')+' ');
+    item.append(button('Оформить визит','btn btn-outline',()=>{
+      openEditor(row,'confirm');
+      editing.fromNew=true;
+      const number=canonicalPhone(phone);
+      if(number)$('editForm').elements.phone.value=number;
+    }));
+    list.append(item);
+  });
+  box.append(list);
+}
 function showHistory() {
+  showConsents();
   const form=$('newForm'), phone=form.elements.phone.value, source=form.elements.source;
   const hits=phone.replace(/\D/g,'').length>=6
     ?state.clients.filter(r=>r.visit!=='Планируется' && phoneMatches(r.phone,phone)): [];
@@ -2070,7 +2106,8 @@ function renderTable(planned){
   const rows=state.rows.filter(r=>r.sheet===$('month').value && (r.visit==='Планируется')===planned &&
     (planned || !dayOnly || r.date===dateISO(new Date())) &&
     ([r.clientCode,r.car,r.date,ruDate(r.date),...(planned?[]:[r.employee])].join(' ').toLocaleLowerCase('ru').includes(query) ||
-      (/^[+0-9()\s-]+$/.test(query) && phoneMatches(r.phone,query))));
+      (/^[+0-9()\s-]+$/.test(query) && (phoneMatches(r.phone,query) || (planned && consentMatches(r,query,''))))));
+  if(planned)todayFirst(rows);
   $(planned?'planCount':'salonCount').textContent=String(rows.length);
   const wrap=$(planned?'planRows':'salonRows');wrap.replaceChildren();
   if(!rows.length){wrap.append(element('p','Записей по выбранным условиям нет.','empty'));return;}
@@ -2241,7 +2278,9 @@ $('editForm').onsubmit=e=>{
     }
     const updated=confirm?importRow({...row,...data},state.sheet):
       {...row,employee:data.employee,status:data.status,visit:data.visit,feedback:[row.feedback,data.comment.trim()].filter(Boolean).join('\n')};
-    rememberRow(updated);$('editor').close();tables();showHistory();
+    rememberRow(updated);$('editor').close();
+    if(editing.fromNew)buildForm($('newForm'),'new');
+    tables();showHistory();
     notify(confirm?'Приезд клиента подтверждён.':'Изменения визита сохранены.');
   });
 };
