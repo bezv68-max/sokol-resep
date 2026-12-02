@@ -1143,6 +1143,12 @@
 
     .badge-gray { background: #f1f5f9; color: #64748b; }
 
+    .badge[data-status="в работе"] { background: #bde1f6; color: #145582; }
+    .badge[data-status="планируется"] { background: #ffe6a3; color: #664900; }
+    .badge[data-status="сделка"] { background: #d3edbc; color: #285d27; }
+    .badge[data-status="закрыт"] { background: #b80000; color: #fff; }
+    .badge[data-status="задаток"] { background: #ead2f5; color: #633879; }
+
 
 
     .highlight-col {
@@ -1855,7 +1861,7 @@ textarea{resize:vertical;min-height:76px}
 <label class="field">Администратор<select id="reportAdmin"></select></label>
 <label class="field">Сотрудник<select id="reportEmployee"></select></label>
 </div>
-<div class="section-card"><div class="table-wrap"><table><thead><tr><th>Сотрудник</th><th>Визиты</th><th>Сделки</th><th>Сделки от визитов, %</th></tr></thead><tbody id="reportRows"></tbody></table></div></div>
+<div class="section-card"><div class="table-wrap"><table><thead><tr><th>Сотрудник</th><th>Визиты</th><th>Сделки</th><th>Сделки от визитов, %</th></tr></thead><tbody id="reportRows"></tbody><tfoot id="reportFooter"></tfoot></table></div></div>
 </section>
 <section id="search" hidden>
 <div class="filters-card">
@@ -2264,7 +2270,13 @@ function drawVisitRows(wrap,rows,planned,missing=false){
     tr.insertCell().textContent=r.car;
     const info=tr.insertCell();info.textContent=planned?r.source:r.employee;
     if(!planned && r.feedback)info.append(element('span',r.feedback,'detail'));
-    tr.insertCell().append(element('span',r.status,'badge '+(planned?'badge-amber':'badge-blue')));
+    const statusCell=tr.insertCell();
+    const status=(r.status || '').trim();
+    if(status){
+      const badge=element('span',status,'badge badge-gray');
+      badge.dataset.status=status.toLowerCase();
+      statusCell.append(badge);
+    }
     const cell=tr.insertCell();
     if(missing){
       cell.append(button('Добавить номер','btn btn-primary',()=>openEditor(r,'phone')));
@@ -2303,11 +2315,20 @@ function renderReport(){
     if(row.status.trim().toLowerCase()==='сделка')total.deals++;
   }
   const body=$('reportRows');body.replaceChildren();
-  for(const [name,total] of totals){
-    const tr=body.insertRow();
+  function appendRow(section,name,total){
+    const tr=section.insertRow();
     const rate=total.visits?(100*total.deals/total.visits).toLocaleString('ru-RU',{maximumFractionDigits:1})+' %':'—';
     for(const value of [name,total.visits,total.deals,rate])tr.insertCell().textContent=value;
   }
+  const grandTotal={visits:0,deals:0};
+  for(const [name,total] of totals){
+    appendRow(body,name,total);
+    grandTotal.visits+=total.visits;
+    grandTotal.deals+=total.deals;
+  }
+  const footer=$('reportFooter');
+  footer.replaceChildren();
+  appendRow(footer,'Всего',grandTotal);
   if(!totals.size){
     const cell=body.insertRow().insertCell();cell.colSpan=4;cell.textContent='Нет сотрудников за выбранный месяц.';
   }
