@@ -1864,6 +1864,11 @@ textarea{resize:vertical;min-height:76px}
 <label class="field">Отдел<select id="searchDepartment"></select></label>
 <label class="field">Администратор<select id="searchAdmin"></select></label>
 <label class="field">Сотрудник<select id="searchEmployee"></select></label>
+<label class="field">Пустое поле<select id="searchEmptyField">
+<option value="">Все визиты</option>
+<option value="status">Без статуса</option>
+<option value="car">Без авто</option>
+</select></label>
 </div>
 <div class="section-card"><div class="section-header"><h3>Журнал визитов</h3><span class="badge badge-gray" id="salonCount"></span></div><div id="salonRows"></div></div>
 </section>
@@ -2201,11 +2206,13 @@ function renderTable(planned){
   const department=planned?'':$('searchDepartment').value;
   const administrator=planned?'':$('searchAdmin').value;
   const employee=planned?'':$('searchEmployee').value;
+  const emptyField=planned?'':$('searchEmptyField').value;
   const rows=state.rows.filter(r=>r.sheet===$('month').value && (!planned || r.visit==='Планируется') &&
     (!date || r.date===date) &&
     (!department || r.department===department) &&
     (!administrator || r.administrator===administrator) &&
     (!employee || r.employee===employee) &&
+    (!emptyField || String(r[emptyField] ?? '').trim()==='') &&
     ([r.clientCode,r.car,r.date,ruDate(r.date),...(planned?[]:[r.phone,r.employee,r.department,r.administrator,r.source,r.service,r.visit,r.status,r.feedback])].join(' ').toLocaleLowerCase('ru').includes(query) ||
       (/^[+0-9()\s-]+$/.test(query) && (phoneMatches(r.phone,query) || (planned && consentMatches(r,query,''))))));
   if(planned)todayFirst(rows);
@@ -2438,7 +2445,7 @@ $('searchDepartment').onchange=()=>{
   refreshSearchFilters();
   renderTable(false);
 };
-for(const id of ['searchAdmin','searchEmployee'])$(id).onchange=()=>renderTable(false);
+for(const id of ['searchAdmin','searchEmployee','searchEmptyField'])$(id).onchange=()=>renderTable(false);
 for(const id of ['reportDate','reportDepartment','reportAdmin','reportEmployee'])$(id).onchange=renderReport;
 function checkMonth(form){
   const date=form.elements.date;
