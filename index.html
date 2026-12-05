@@ -1963,11 +1963,12 @@ const currentMonth = MONTHS[now.getMonth()];
 const KEY = 'sokol.aksay.reception.api.v1';
 let pin=sessionStorage.getItem(KEY+'.pin') || '';
 let admin=localStorage.getItem(KEY+'.admin') || '';
-let state={sheet:'',rows:[],clients:[],lists:{employees:{},administrators:[]}};
+let state={sheet:'',rows:[],historyClients:[],lists:{employees:{},administrators:[]}};
 let draft=structuredClone(state.lists), editing=null, busy=false, verified=false;
 let noticeTimer, needsRefresh=false;
 let foregroundVersion=0, polling=false;
 const CONFIRM_CONFLICT='Этот клиент уже оформлен другим администратором';
+const EDIT_CONFLICT='Запись была изменена другим пользователем. Обновите данные и попробуйте снова.';
 function notify(text, sticky=false){
   clearTimeout(noticeTimer);
   $('notice').textContent=text;
@@ -1989,15 +1990,16 @@ function phoneMatches(candidate,input){
   if(!digits)return false;
   return number.includes(digits) || (/^[78]9/.test(digits) && number.startsWith(digits.slice(1)));
 }
-async function request(secret,sheet,payload){
+async function request(secret,sheet,payload,{skipHistory=false}={}){
   const url=new URL(SCRIPT_URL);
   const init={credentials:'omit',referrerPolicy:'no-referrer'};
   if(payload){
     init.method='POST';
     init.headers={'Content-Type':'text/plain;charset=utf-8'};
-    init.body=JSON.stringify({...payload,sheet,pin:secret});
+    init.body=JSON.stringify({...payload,sheet,pin:secret,actor:admin});
   }else{
     url.searchParams.set('pin',secret);url.searchParams.set('sheet',sheet);
+    if(skipHistory)url.searchParams.set('skipHistory','1');
     init.cache='no-store';
   }
   let result;
@@ -2035,13 +2037,15 @@ function importRow(r,sheet){
   const date=String(r.date || '').replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, '$3-$2-$1');
   return {...r,sheet,date,phone:canonicalPhone(r.phone)||r.phone};
 }
-async function download(secret,sheet){
-  const result=await request(secret,sheet);
-  if(result.sheet!==sheet || !Array.isArray(result.rows) || !Array.isArray(result.clients) ||
+async function download(secret,sheet,{skipHistory=false}={}){
+  const result=await request(secret,sheet,null,{skipHistory});
+  if(result.sheet!==sheet || !Array.isArray(result.rows) || (!skipHistory && !Array.isArray(result.clients)) ||
      !Array.isArray(result.lists?.administrators) || !result.lists.employees)throw Error('Неожиданный формат данных таблицы');
   const employees=Object.fromEntries(choices.department.map(d=>[d,result.lists.employees[d] || []]));
-  return {sheet,rows:result.rows.map(r=>importRow(r,sheet)),clients:result.clients.map(r=>importRow(r,r.sheet)),
+  const next={sheet,rows:result.rows.map(r=>importRow(r,sheet)),
     lists:{employees,administrators:result.lists.administrators}};
+  if(!skipHistory)next.historyClients=result.clients.filter(r=>r.sheet!==sheet).map(r=>importRow(r,r.sheet));
+  return next;
 }
 function applyData(next){
   const changed=state.sheet!==next.sheet;
@@ -2057,8 +2061,6 @@ function applyData(next){
 function rememberRow(row){
   const i=state.rows.findIndex(item=>item.rowNumber===row.rowNumber);
   if(i<0)state.rows.push(row);else state.rows[i]=row;
-  state.clients=state.clients.filter(item=>item.sheet!==row.sheet || item.rowNumber!==row.rowNumber);
-  if(row.phone && row.phone!=='нет')state.clients.push(row);
 }
 async function save(payload){
   if(needsRefresh)throw Error('Обновите данные и проверьте результат предыдущей отправки.');
@@ -2145,7 +2147,6 @@ function deleteVisit(row,btn){
     await save({action:'delete_visit',rowNumber:row.rowNumber,expected:row});
     const keep=item=>item.sheet!==row.sheet || item.rowNumber!==row.rowNumber;
     state.rows=state.rows.filter(keep);
-    state.clients=state.clients.filter(keep);
     $('editor').close();tables();showHistory();notify('Визит удалён.');
   });
 }
@@ -2182,11 +2183,25 @@ function showConsents(){
   });
   box.append(list);
 }
+function historyMatches(phone){
+  if(phone.replace(/\D/g,'').length<6)return [];
+  const seen=new Set(), hits=[];
+  for(const rows of [state.rows,state.historyClients]){
+    for(const row of rows){
+      const number=String(row.phone || '').trim();
+      if(!number || number==='нет' || row.visit==='Планируется' || !phoneMatches(number,phone))continue;
+      const key=row.sheet+':'+row.rowNumber;
+      if(seen.has(key))continue;
+      seen.add(key);
+      hits.push(row);
+    }
+  }
+  return hits;
+}
 function showHistory() {
   showConsents();
   const form=$('newForm'), phone=form.elements.phone.value, source=form.elements.source;
-  const hits=phone.replace(/\D/g,'').length>=6
-    ?state.clients.filter(r=>r.visit!=='Планируется' && phoneMatches(r.phone,phone)): [];
+  const hits=historyMatches(phone);
   const box=$('history');box.replaceChildren();box.hidden=!hits.length;
   if(!hits.length){
     if(source.dataset.previous!==undefined){
@@ -2203,7 +2218,8 @@ function showHistory() {
   box.append(list);
 }
 function openEditor(row,mode){
-  $('editError').textContent='';editing={row,mode};$('editTitle').textContent=[{confirm:'Оформить визит',edit:'Изменить визит',phone:'Добавить номер'}[mode],row.clientCode].filter(Boolean).join(' · ');
+  editing={row:mode==='edit'?{...row}:row,mode};
+  $('editError').textContent='';$('editTitle').textContent=[{confirm:'Оформить визит',edit:'Изменить визит',phone:'Добавить номер'}[mode],row.clientCode].filter(Boolean).join(' · ');
   buildForm($('editForm'),mode,row);$('editor').showModal();
 }
 function renderTable(planned){
@@ -2441,7 +2457,8 @@ function mergeRefresh(next){
       renderRosters();
     }
   }
-  state=next;
+  state.rows=next.rows;
+  state.lists=next.lists;
   if(listsChanged)syncStaff();
   tables();showHistory();
   if(!state.lists.administrators.includes(admin))login();
@@ -2451,7 +2468,7 @@ async function pollMonth(){
   polling=true;
   const version=foregroundVersion, sheet=state.sheet;
   try{
-    const next=await download(pin,sheet);
+    const next=await download(pin,sheet,{skipHistory:true});
     if(version===foregroundVersion && sheet===state.sheet && canPoll())mergeRefresh(next);
   }catch{
     // Временная ошибка чтения: оставляем данные на экране до следующего опроса.
@@ -2510,8 +2527,9 @@ $('editForm').onsubmit=e=>{
   working(form.querySelector('[type=submit]'),'Сохраняем…',async()=>{
     let result;
     try{
-      result=await save({action:confirm?'confirm_planned':'edit_visit',rowNumber:row.rowNumber,...data});
+      result=await save({action:confirm?'confirm_planned':'edit_visit',rowNumber:row.rowNumber,...data,expected:confirm?undefined:row});
     }catch(error){
+      if(!confirm && error.message===EDIT_CONFLICT)needsRefresh=true;
       if(!confirm || error.message!==CONFIRM_CONFLICT)throw error;
       $('editor').close();
       try{
