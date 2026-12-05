@@ -407,12 +407,22 @@ textarea{resize:vertical;min-height:76px}
 #salonRows tr[data-expert]:hover > td { background-color: var(--expert-hover); }
 #salonRows thead th { border-bottom-width: 1px; }
 #salonRows tbody tr { height: 76px; }
-#salonRows :is(th,td):first-child { width: 48px; padding-inline: 6px; text-align: center; }
-#salonRows :is(th,td):nth-child(2) { position: sticky; left: 48px; }
-#salonRows td:nth-child(2) { z-index: 1; background: inherit; }
-#salonRows th:nth-child(2) { z-index: 3; }
+#salonRows {
+  container-type: inline-size;
+  --number-width: 48px;
+  --date-width: 108px;
+}
+#salonRows :is(th,td):first-child { width: var(--number-width); min-width: var(--number-width); padding-inline: 6px; text-align: center; }
+#salonRows :is(th,td):nth-child(2) { width: var(--date-width); min-width: var(--date-width); padding-inline: 8px; }
+#salonRows :is(th,td):nth-child(3) { min-width: 140px; }
 #salonRows td:nth-child(3) .detail { white-space: nowrap; }
-.visit-car { max-height: 55px; overflow: auto; scrollbar-width: thin; }
+@container (min-width: 680px) {
+  #salonRows :is(th,td):nth-child(2) { position: sticky; left: var(--number-width); }
+  #salonRows :is(th,td):nth-child(3) { position: sticky; left: calc(var(--number-width) + var(--date-width)); }
+  #salonRows td:is(:nth-child(2),:nth-child(3)) { z-index: 1; background: inherit; }
+  #salonRows th:is(:nth-child(2),:nth-child(3)) { z-index: 3; }
+}
+.visit-car { min-width: 220px; max-width: 440px; white-space: normal; overflow-wrap: anywhere; }
 .visit-feedback { width: 180px; }
 .visit-feedback summary {
   width: fit-content;
