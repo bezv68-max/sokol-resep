@@ -538,6 +538,31 @@ textarea{resize:vertical;min-height:76px}
   .page-corner { display: none; }
 }
 
+/* Общий календарь для визитов и фильтров */
+.date-field{position:relative}
+.date-field input[type=date]{position:absolute;bottom:0;left:0;width:1px;opacity:0;pointer-events:none}
+.date-trigger,.date-panel button{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer}
+.date-trigger{display:flex;align-items:center;gap:9px;min-height:40px;padding:7px 13px;border:1px solid #cfd3dc;border-radius:9px;background:white;box-shadow:0 1px 3px #1518280a;color:#19191e;font-weight:750}
+.date-trigger svg,.date-panel .date-clear{color:#dc0037}
+.date-trigger::after{content:"";margin-left:auto;border:4px solid transparent;border-top-color:#737481;transform:translateY(2px)}
+.date-trigger:hover,.date-field:has(:popover-open) .date-trigger{border-color:#c51140}
+.date-panel{position:fixed;inset:auto;margin:0;width:min(307px,calc(100vw - 16px));padding:15px;border:1px solid #e2e3e8;border-radius:16px;background:white;color:#19191e;font-family:inherit;font-size:14px;font-weight:500;line-height:1.3;box-shadow:0 10px 32px #19203321;overscroll-behavior:contain}
+.date-head{display:flex;align-items:center;gap:5px;padding:3px 0 9px;border-bottom:1px solid #f1f2f6;margin-bottom:8px}
+.date-head strong{font-size:16px;font-weight:850}
+.date-head span{margin-left:auto;color:#747582;font-size:12px;font-weight:400}
+.date-head .date-year{font-size:19px;width:20px}
+.date-head .date-year:disabled{opacity:.3}
+.date-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.date-grid span{font-size:13px;line-height:22px;color:#737481;font-weight:750}
+.date-grid span:nth-child(n+6){color:#df0035}
+.date-grid .date-day{height:35px;border-radius:9px;font-size:15px;font-weight:500}
+.date-grid .date-day:disabled{color:#c6d3e6;cursor:default}
+.date-day.has-visits{background:#fff0f2}
+.date-day:enabled:hover,.date-clear:hover,.date-year:enabled:hover{background:#ffdee6}
+.date-grid .date-day[aria-pressed=true]{background:#c50f3d;color:white;font-weight:800;box-shadow:0 3px 8px #c50f3d40}
+.date-panel .date-clear{margin-top:9px;width:100%;border-radius:8px;padding:7px;font-size:13px;font-weight:700}
+.date-trigger:focus-visible,.date-panel button:focus-visible{outline:2px solid #ac1239;outline-offset:1px}
+
 :root {
   --bg-page: #eef1f6;
   --bg-card: #fff;
@@ -996,6 +1021,121 @@ function dateForMonth(){
   const month=MONTHS.indexOf($('month').value);
   return month===now.getMonth()?dateISO(now):dateISO(new Date(now.getFullYear()-(month>now.getMonth()?1:0),month,1));
 }
+const activeDates=new WeakMap();
+function attachCalendar(input){
+  if(!('showPopover' in HTMLElement.prototype))return;
+  const filter=!!input.id;
+  const label=input.parentElement;
+  const field=element('div',undefined,'field date-field');
+  const caption=label.textContent;
+  label.replaceWith(field);
+  const trigger=element('button',undefined,'date-trigger');
+  trigger.type='button';
+  trigger.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18"/></svg>';
+  const value=element('span');
+  trigger.append(value);
+  const panel=element('div',undefined,'date-panel');
+  panel.popover='auto';
+  panel.setAttribute('role','dialog');
+  panel.setAttribute('aria-label',caption);
+  trigger.popoverTargetElement=panel;
+  trigger.setAttribute('aria-haspopup','dialog');
+  input.tabIndex=-1;
+  field.append(element('span',caption),trigger,input,panel);
+  function sync(){
+    value.textContent=ruDate(input.value) || (filter?'Все даты':'Выберите дату');
+    trigger.setAttribute('aria-label',caption+', '+value.textContent);
+  }
+  input.addEventListener('input',sync);
+  sync();
+  function choose(iso){
+    panel.hidePopover();
+    trigger.focus({preventScroll:true});
+    input.value=iso;
+    for(const type of ['input','change'])input.dispatchEvent(new Event(type,{bubbles:true}));
+  }
+  function position(){
+    const rect=trigger.getBoundingClientRect();
+    const below=innerHeight-rect.bottom-16, above=rect.top-16;
+    const up=below<panel.scrollHeight+2 && above>below;
+    panel.style.maxHeight=Math.max(0,up?above:below)+'px';
+    panel.style.left=Math.max(8,Math.min(rect.left,innerWidth-panel.offsetWidth-8))+'px';
+    panel.style.top=(up?rect.top-panel.offsetHeight-8:rect.bottom+8)+'px';
+  }
+  function draw(year,month,years){
+    const dates=activeDates.get(input) || new Set();
+    const head=element('div',undefined,'date-head');
+    const title=element('strong',MONTHS[month]+' '+year);
+    head.append(title);
+    if(years.length>1){
+      const index=years.indexOf(year);
+      for(const step of [-1,1]){
+        const arrow=button(step<0?'‹':'›','date-year',()=>{
+          draw(years[index+step],month,years);
+          position();
+          panel.querySelector('button:enabled')?.focus();
+        });
+        arrow.disabled=!years[index+step];
+        arrow.setAttribute('aria-label',step<0?'Предыдущий год':'Следующий год');
+        head.append(arrow);
+      }
+    }
+    const grid=element('div',undefined,'date-grid');
+    panel.replaceChildren(head,grid);
+    for(const day of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'])grid.append(element('span',day));
+    const count=new Date(year,month+1,0).getDate();
+    let active=0;
+    for(let n=1;n<=count;n++){
+      const date=new Date(year,month,n), iso=dateISO(date);
+      const day=button(String(n),'date-day',()=>choose(iso));
+      if(n===1)day.style.gridColumnStart=1+(date.getDay()+6)%7;
+      if(dates.has(iso)){day.classList.add('has-visits');active++;}
+      day.disabled=filter && !dates.has(iso);
+      day.setAttribute('aria-label',ruDate(iso));
+      day.setAttribute('aria-pressed',String(iso===input.value));
+      grid.append(day);
+    }
+    if(filter){
+      head.append(element('span','активных: '+active+' дн.'));
+      if(input.value)panel.append(button('Все даты','date-clear',()=>choose('')));
+    }else if(!input.required && input.value)panel.append(button('Очистить','date-clear',()=>choose('')));
+  }
+  panel.onbeforetoggle=e=>{
+    if(e.newState==='closed'){
+      window.removeEventListener('resize',position);
+      document.removeEventListener('scroll',position,true);
+      return;
+    }
+    const fallback=dateForMonth(), month=Number(fallback.slice(5,7))-1;
+    const years=new Set();
+    for(const iso of activeDates.get(input) || []){
+      if(iso.slice(4,7)===fallback.slice(4,7))years.add(Number(iso.slice(0,4)));
+    }
+    const year=Number((input.value || fallback).slice(0,4));
+    if(input.value || !years.size)years.add(year);
+    draw(years.has(year)?year:Math.max(...years),month,[...years].sort((a,b)=>a-b));
+    requestAnimationFrame(()=>{
+      if(panel.matches(':popover-open'))position();
+    });
+  };
+  panel.ontoggle=e=>{
+    if(e.newState==='open'){
+      window.addEventListener('resize',position);
+      document.addEventListener('scroll',position,true);
+      position();
+      (panel.querySelector('.date-day[aria-pressed=true]:enabled') || panel.querySelector('.date-day:enabled, .date-clear'))?.focus({preventScroll:true});
+    }
+  };
+  panel.onkeydown=e=>{
+    const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key];
+    if(!step || !e.target.matches('.date-day'))return;
+    e.preventDefault();
+    const days=panel.querySelectorAll('.date-day');
+    for(let i=Number(e.target.textContent)-1+step;days[i];i+=step){
+      if(!days[i].disabled){days[i].focus();break;}
+    }
+  };
+}
 const manualVisitFields=['source','employee','service','status','ad'];
 const visitDefaults={};
 for(const key of ['department','visit']){
@@ -1032,6 +1172,7 @@ function buildForm(form, mode, row={}) {
     if(mode==='edit' && key==='phone' && !canonicalPhone(values.phone))control.removeAttribute('pattern');
     if(control.tagName==='TEXTAREA')label.classList.add('wide');
     label.append(control);form.append(label);
+    if(key==='date')attachCalendar(control);
   });
   const controls=form.elements;
   if(mode==='new'){
@@ -1129,14 +1270,15 @@ function renderTable(planned){
   const administrator=planned?'':$('searchAdmin').value;
   const employee=planned?'':$('searchEmployee').value;
   const emptyField=planned?'':$('searchEmptyField').value;
-  const rows=state.rows.filter(r=>r.sheet===$('month').value && (!planned || r.visit==='Планируется') &&
-    (!date || r.date===date) &&
+  const matches=state.rows.filter(r=>r.sheet===$('month').value && (!planned || r.visit==='Планируется') &&
     (!department || r.department===department) &&
     (!administrator || r.administrator===administrator) &&
     (!employee || r.employee===employee) &&
     (!emptyField || String(r[emptyField] ?? '').trim()==='') &&
     ([r.clientCode,r.car,r.date,ruDate(r.date),...(planned?[]:[r.phone,r.employee,r.department,r.administrator,r.extraCar,r.source,r.service,r.visit,r.status,r.feedback])].join(' ').toLocaleLowerCase('ru').includes(query) ||
       (/^[+0-9()\s-]+$/.test(query) && (phoneMatches(r.phone,query) || (planned && consentMatches(r,query,''))))));
+  if(!planned)activeDates.set($('searchDate'),new Set(matches.map(r=>r.date).filter(Boolean)));
+  const rows=date?matches.filter(r=>r.date===date):matches;
   if(planned)todayFirst(rows);
   $(planned?'planCount':'salonCount').textContent=String(rows.length);
   drawVisitRows($(planned?'planRows':'salonRows'),rows,planned);
@@ -1258,9 +1400,13 @@ function renderReport(){
   const services=Array.from(document.querySelectorAll('.visit-report th[data-service]'),th=>th.dataset.service);
   const emptyTotal=()=>({visits:0,deals:0,byService:services.map(()=>0)});
   const totals=new Map(names.filter(name=>!employee || name===employee).map(name=>[name,emptyTotal()]));
+  const dates=new Set();
+  activeDates.set($('reportDate'),dates);
   for(const row of visits){
     const total=totals.get(row.employee.trim() || 'Без сотрудника');
-    if(!total || (date && row.date!==date) || (administrator && row.administrator!==administrator))continue;
+    if(!total || (administrator && row.administrator!==administrator))continue;
+    dates.add(row.date);
+    if(date && row.date!==date)continue;
     total.visits++;
     if(row.status.trim().toLowerCase()==='сделка'){
       total.deals++;
@@ -1307,7 +1453,9 @@ function renderMissingTable(){
   const date=$('missingDate').value,administrator=$('missingAdmin').value;
   const rows=visits.filter(row=>row.date.trim() && row.visit!=='Планируется' && !row.phone.trim());
   $('missingCount').textContent=String(rows.length);
-  const filtered=rows.filter(row=>(!date || row.date===date) && (!administrator || row.administrator===administrator));
+  const matches=rows.filter(row=>!administrator || row.administrator===administrator);
+  activeDates.set($('missingDate'),new Set(matches.map(row=>row.date)));
+  const filtered=matches.filter(row=>!date || row.date===date);
   drawVisitRows($('missingRows'),filtered,false,true);
 }
 function tables(){
@@ -1462,7 +1610,10 @@ function applyData(next){
   state=next;needsRefresh=false;draft=structuredClone(state.lists);
   $('month').value=state.sheet;
   if(changed){
-    $('reportDate').value='';$('searchDate').value='';$('missingDate').value='';
+    for(const input of dateFilters){
+      input.value='';
+      input.dispatchEvent(new Event('input'));
+    }
     buildForm($('newForm'),'new');
   }
   else syncStaff();
@@ -1678,6 +1829,8 @@ Object.entries(pages).forEach(([id,title],i)=>{
   $('tabs').append(tab);
 });
 options($('month'),MONTHS.slice().reverse(),currentMonth);
+const dateFilters=[$('reportDate'),$('searchDate'),$('missingDate')];
+dateFilters.forEach(attachCalendar);
 
 holiday.onclick=()=>{const enabled=!document.documentElement.classList.contains('holiday-on');theme(enabled);localStorage.setItem(KEY+'.winter',String(enabled));};
 theme(localStorage.getItem(KEY+'.winter')!=='false');
