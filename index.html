@@ -403,24 +403,24 @@ textarea{resize:vertical;min-height:76px}
 .detail{display:block;color:var(--text-muted);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .table-wrap td,.table-wrap th{text-align:left}
 .visit-report :is(th,td):not(:first-child) { text-align: center; padding-inline: 8px; }
-#salonRows tr[data-expert] > td { background-color: var(--expert-color); }
-#salonRows tr[data-expert]:hover > td { background-color: var(--expert-hover); }
-#salonRows thead th { border-bottom-width: 1px; }
-#salonRows tbody tr { height: 76px; }
-#salonRows {
+:is(#salonRows,#missingRows) tr[data-expert] > td { background-color: var(--expert-color); }
+:is(#salonRows,#missingRows) tr[data-expert]:hover > td { background-color: var(--expert-hover); }
+:is(#salonRows,#missingRows) thead th { border-bottom-width: 1px; }
+:is(#salonRows,#missingRows) tbody tr { height: 76px; }
+:is(#salonRows,#missingRows) {
   container-type: inline-size;
   --number-width: 48px;
   --date-width: 108px;
 }
-#salonRows :is(th,td):first-child { width: var(--number-width); min-width: var(--number-width); padding-inline: 6px; text-align: center; }
-#salonRows :is(th,td):nth-child(2) { width: var(--date-width); min-width: var(--date-width); padding-inline: 8px; }
-#salonRows :is(th,td):nth-child(3) { min-width: 140px; }
+:is(#salonRows,#missingRows) :is(th,td):first-child { width: var(--number-width); min-width: var(--number-width); padding-inline: 6px; text-align: center; }
+:is(#salonRows,#missingRows) :is(th,td):nth-child(2) { width: var(--date-width); min-width: var(--date-width); padding-inline: 8px; }
+:is(#salonRows,#missingRows) :is(th,td):nth-child(3) { min-width: 140px; }
 #salonRows td:nth-child(3) .detail { white-space: nowrap; }
 @container (min-width: 680px) {
-  #salonRows :is(th,td):nth-child(2) { position: sticky; left: var(--number-width); }
-  #salonRows :is(th,td):nth-child(3) { position: sticky; left: calc(var(--number-width) + var(--date-width)); }
-  #salonRows td:is(:nth-child(2),:nth-child(3)) { z-index: 1; background: inherit; }
-  #salonRows th:is(:nth-child(2),:nth-child(3)) { z-index: 3; }
+  :is(#salonRows,#missingRows) :is(th,td):nth-child(2) { position: sticky; left: var(--number-width); }
+  :is(#salonRows,#missingRows) :is(th,td):nth-child(3) { position: sticky; left: calc(var(--number-width) + var(--date-width)); }
+  :is(#salonRows,#missingRows) td:is(:nth-child(2),:nth-child(3)) { z-index: 1; background: inherit; }
+  :is(#salonRows,#missingRows) th:is(:nth-child(2),:nth-child(3)) { z-index: 3; }
 }
 .visit-car { min-width: 220px; max-width: 440px; white-space: normal; overflow-wrap: anywhere; }
 .visit-feedback { width: 180px; }
@@ -433,6 +433,7 @@ textarea{resize:vertical;min-height:76px}
 }
 .visit-feedback summary:hover { text-decoration: underline; }
 .visit-feedback .detail { margin-top: 4px; }
+.missing-phone-actions { display: grid; gap: 6px; width: 184px; white-space: normal; }
 @media(max-width:680px){.tools{margin-left:0}.tools,.topbar{gap:8px}.tools label{font-size:14px}.sheet-dialog{padding:16px}}
 
 .page-corner {
@@ -1007,9 +1008,9 @@ function buildForm(form, mode, row={}) {
   const values={date:dateForMonth(),...row,administrator:mode==='edit'?row.administrator:admin};
   if(mode==='new')Object.assign(values,visitDefaults);
   if(mode==='confirm'){values.date=values.date || dateForMonth();values.visit='Визит';values.status='В работе';}
-  const fields=mode==='phone'?['phone']:Object.keys(labels).filter(k=>k!=='comment');
+  const fields=Object.keys(labels).filter(k=>k!=='comment');
   fields.forEach(key=>{
-    const label=element('label',key==='phone' && mode!=='phone'?'Телефон (необязательно)':labels[key],'field');
+    const label=element('label',key==='phone'?'Телефон (необязательно)':labels[key],'field');
     let items=choices[key];
     if(key==='employee') items=state.lists.employees[values.department || choices.department[0]] || [];
     if(key==='administrator' && mode==='edit')items=state.lists.administrators;
@@ -1027,7 +1028,7 @@ function buildForm(form, mode, row={}) {
       if(key==='phone'){control.type='tel';control.pattern='89[0-9]{9}';control.placeholder='89XXXXXXXXX';}
       control.value=values[key] || '';control.readOnly=locked;
     }
-    control.required=manual || (['date','employee','car'].includes(key) && (mode!=='edit' || !!values[key])) || (key==='phone' && mode==='phone');
+    control.required=manual || (['date','employee','car'].includes(key) && (mode!=='edit' || !!values[key]));
     if(mode==='edit' && key==='phone' && !canonicalPhone(values.phone))control.removeAttribute('pattern');
     if(control.tagName==='TEXTAREA')label.classList.add('wide');
     label.append(control);form.append(label);
@@ -1049,7 +1050,7 @@ function buildForm(form, mode, row={}) {
     if(mode==='edit')controls.phone.setCustomValidity(!controls.phone.value || full || controls.phone.value===row.phone?'':'Формат телефона — 89XXXXXXXXX');
     if(mode==='new')showHistory();
   };
-  const actions=element('div',undefined,'actions'), submit=element('button',{new:'Добавить визит',confirm:'Подтвердить визит',edit:'Сохранить изменения',phone:'Сохранить номер'}[mode],'btn btn-primary');
+  const actions=element('div',undefined,'actions'), submit=element('button',{new:'Добавить визит',confirm:'Подтвердить визит',edit:'Сохранить изменения'}[mode],'btn btn-primary');
   submit.type='submit';actions.append(submit);
   if(mode!=='new')actions.append(button('Отмена','btn btn-outline',()=>$('editor').close()));
   if(mode==='edit')actions.append(button('Удалить визит','btn btn-outline delete-visit',event=>deleteVisit(row,event.currentTarget)));
@@ -1118,7 +1119,7 @@ function showHistory() {
 
 function openEditor(row,mode){
   editing={row:mode==='edit'?{...row}:row,mode};
-  $('editError').textContent='';$('editTitle').textContent=[{confirm:'Оформить визит',edit:'Изменить визит',phone:'Добавить номер'}[mode],row.clientCode].filter(Boolean).join(' · ');
+  $('editError').textContent='';$('editTitle').textContent=[{confirm:'Оформить визит',edit:'Изменить визит'}[mode],row.clientCode].filter(Boolean).join(' · ');
   buildForm($('editForm'),mode,row);$('editor').showModal();
 }
 function renderTable(planned){
@@ -1178,16 +1179,16 @@ function drawVisitRows(wrap,rows,planned,missing=false){
   wrap.replaceChildren();
   if(!rows.length){wrap.append(element('p','Записей по выбранным условиям нет.','empty'));return;}
   const table=element('table'),head=table.createTHead().insertRow();
-  const isJournal=wrap.id==='salonRows';
-  if(isJournal)head.append(element('th','№'));
+  const detailed=!planned;
+  if(detailed)head.append(element('th','№'));
   ['Дата','Клиент','Автомобиль',planned?'Источник':'Менеджер','Статус','Действие'].forEach(t=>head.append(element('th',t)));
   const body=table.createTBody();
-  if(isJournal)registerExpertColors();
+  if(detailed)registerExpertColors();
   rows.forEach((r,rowIndex)=>{
     const tr=body.insertRow();
-    if(isJournal)tr.insertCell().textContent=rowIndex+1;
+    if(detailed)tr.insertCell().textContent=rowIndex+1;
     tr.insertCell().textContent=ruDate(r.date);
-    if(isJournal){
+    if(detailed){
       const index=expertColors.get(expertName(r.employee));
       if(index!==undefined){
         // Золотой угол разносит соседние оттенки, светлота добавляет различие при росте списка.
@@ -1200,19 +1201,16 @@ function drawVisitRows(wrap,rows,planned,missing=false){
     }
     const client=tr.insertCell();client.append(element('strong',r.clientCode || 'Без кода'),element('span',r.phone,'detail'));
     const car=tr.insertCell();
-    if(isJournal){
+    if(detailed){
       const carInfo=element('div',r.car,'visit-car');
       appendVisitDetails(carInfo,r);
       car.append(carInfo);
     }else car.textContent=r.car;
     const info=tr.insertCell();info.textContent=planned?r.source:r.employee;
-    if(!planned && r.feedback?.trim()){
-      const text=element('span',r.feedback,'detail');
-      if(isJournal){
-        const feedback=element('details',undefined,'visit-feedback');
-        feedback.append(element('summary','Комментарий'),text);
-        info.append(feedback);
-      }else info.append(text);
+    if(detailed && r.feedback?.trim()){
+      const feedback=element('details',undefined,'visit-feedback');
+      feedback.append(element('summary','Комментарий'),element('span',r.feedback,'detail'));
+      info.append(feedback);
     }
     const statusCell=tr.insertCell();
     const status=(r.status || '').trim();
@@ -1223,9 +1221,14 @@ function drawVisitRows(wrap,rows,planned,missing=false){
     }
     const cell=tr.insertCell();
     if(missing){
-      cell.append(button('Добавить номер','btn btn-primary',()=>openEditor(r,'phone')));
-      const decline=button('Клиент не оставил номер телефона','btn btn-outline',()=>resolvePhone(r,'нет',decline));
-      cell.append(decline);
+      const actions=element('div',undefined,'missing-phone-actions');
+      actions.append(button('Добавить номер','btn btn-primary',()=>{
+        openEditor(r,'edit');
+        $('editForm').elements.phone.focus();
+      }));
+      const decline=button('Клиент не оставил номер телефона','btn btn-outline',()=>markNoPhone(r,decline));
+      actions.append(decline);
+      cell.append(actions);
     }else{
       const expected=r.visit==='Планируется';
       cell.append(button(expected?'Оформить визит':'Изменить','btn '+(expected?'btn-primary':'btn-outline'),()=>openEditor(r,expected?'confirm':'edit')));
@@ -1482,12 +1485,12 @@ function deleteVisit(row,btn){
   });
 }
 
-function resolvePhone(row,phone,btn){
+function markNoPhone(row,btn){
   return working(btn,'Сохраняем…',async()=>{
+    const phone='нет';
     await save({action:'resolve_phone',rowNumber:row.rowNumber,phone});
     rememberRow({...row,phone});
-    if($('editor').open)$('editor').close();
-    tables();showHistory();notify(phone==='нет'?'В таблице сохранена отметка «нет».':'Номер телефона сохранён.');
+    tables();showHistory();notify('В таблице сохранена отметка «нет».');
   });
 }
 
@@ -1614,10 +1617,6 @@ $('newForm').onsubmit=e=>{
 
 $('editForm').onsubmit=e=>{
   e.preventDefault();const form=e.currentTarget,{row,mode}=editing;
-  if(mode==='phone'){
-    $('editError').textContent='';
-    return resolvePhone(row,form.elements.phone.value,form.querySelector('[type=submit]'));
-  }
   const confirm=mode==='confirm';
   if((confirm || form.elements.date.value!==row.date) && !checkMonth(form))return;
   const data=Object.fromEntries(new FormData(form));
